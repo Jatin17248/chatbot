@@ -29,36 +29,11 @@ const page = () => {
   const [visibleMessages, setVisibleMessages] = useState<message[]>([]);
   const [status, setStatus] = useState<"idle" | "streaming" | "error">("idle");
 
-  const HandleAi = async (message: string) => {
-    const response = await fetch("/api/chat", {
-      method: "POST",
-      headers: {
-        "Content-type": "application/json",
-      },
-      body: JSON.stringify({ message }),
-    });
-    const data = await response.json();
-    if (response.status !== 200 && response.status !== 201) {
-      setStatus("error");
-      console.log(data.message);
-      return;
-    }
-
-    const llmReply: message = {
-      from: "assistant",
-      key: `${Date.now()}-assistant`,
-      value: data.message,
-    };
-    setStatus("idle");
-    setVisibleMessages((prev) => [...prev, llmReply]);
-  };
-
   const handleSubmit = async () => {
     try {
-      if (status !== "idle" && status !== "error") {
-        console.log("status", status);
-        return;
-      }
+      if (status === "streaming") return;
+      if (!input.trim()) return;
+
       setStatus("streaming");
       const userMessage: message = {
         from: "user",
@@ -66,11 +41,36 @@ const page = () => {
         value: input,
       };
       setVisibleMessages((prev) => [...prev, userMessage]);
+      const toSend = input;
       setInput("");
-      await HandleAi(input);
+
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-type": "application/json",
+        },
+        body: JSON.stringify({ message: toSend }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        setStatus("error");
+        console.log(data.message);
+        return;
+      }
+
+      const llmReply: message = {
+        from: "assistant",
+        key: `${Date.now()}-assistant`,
+       value: data.message.content
+        // value: typeof data.message === "string" ? data.message : JSON.stringify(data.message, null, 2),
+      };
+      setStatus("idle");
+      setVisibleMessages((prev) => [...prev, llmReply]);
     } catch (error) {
       console.log(error);
       setStatus("error");
+    } finally {
+      setStatus("idle");
     }
   };
 
@@ -114,7 +114,11 @@ const page = () => {
                           parts.push(line.substring(lastIndex));
                         }
 
-                        return <div key={index}>{parts.length > 0 ? parts : line}</div>;
+                        return (
+                          <div key={index}>
+                            {parts.length > 0 ? parts : line}
+                          </div>
+                        );
                       })}
                     </MessageContent>
                   </Message>
